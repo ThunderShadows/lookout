@@ -1,0 +1,42 @@
+// Command payments is the last demo service in the chain. It calls nobody.
+package main
+
+import (
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+
+	"github.com/ThunderShadows/lookout/internal/demo"
+	"github.com/go-chi/chi/v5"
+)
+
+func main() {
+	if err := run(); err != nil {
+		slog.Error("payments stopped", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	faults, err := demo.FaultsFromEnv(os.Getenv)
+	if err != nil {
+		return err
+	}
+	return demo.Run("payments", demo.EnvOr(os.Getenv, "LISTEN_ADDR", ":8083"), newRouter(faults))
+}
+
+func newRouter(faults demo.Faults) http.Handler {
+	r := chi.NewRouter()
+	// Outside the group, so faults never affect the health check.
+	r.Get("/healthz", demo.Healthz)
+	r.Group(func(r chi.Router) {
+		r.Use(faults.Middleware)
+		r.Post("/charge", charge)
+	})
+	return r
+}
+
+func charge(w http.ResponseWriter, _ *http.Request) {
+	_, _ = io.WriteString(w, "charged\n")
+}

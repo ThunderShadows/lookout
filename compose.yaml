@@ -1,0 +1,7 @@
+# Entry point: lets `docker compose up -d` work from the repo root.
+name: lookout
+include:
+  - path: deploy/docker-compose.yml
+    env_file:
+      - deploy/images.env # pinned images (committed)
+      - .env # local passwords (git-ignored, copy from .env.example)

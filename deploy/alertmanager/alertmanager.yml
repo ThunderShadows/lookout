@@ -1,0 +1,5 @@
+# Placeholder: alerts are accepted but sent nowhere. Task 15 adds the detector webhook.
+route:
+  receiver: "null"
+receivers:
+  - name: "null"

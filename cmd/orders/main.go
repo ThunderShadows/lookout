@@ -1,0 +1,55 @@
+// Command orders is the middle demo service. It calls payments.
+package main
+
+import (
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/ThunderShadows/lookout/internal/demo"
+	"github.com/go-chi/chi/v5"
+)
+
+// paymentsTimeout must stay below the 2s that gateway waits for orders.
+const paymentsTimeout = 1 * time.Second
+
+func main() {
+	if err := run(); err != nil {
+		slog.Error("orders stopped", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	faults, err := demo.FaultsFromEnv(os.Getenv)
+	if err != nil {
+		return err
+	}
+	paymentsURL := demo.EnvOr(os.Getenv, "PAYMENTS_URL", "http://localhost:8083")
+	return demo.Run("orders", demo.EnvOr(os.Getenv, "LISTEN_ADDR", ":8082"),
+		newRouter(faults, paymentsURL, paymentsTimeout))
+}
+
+func newRouter(faults demo.Faults, paymentsURL string, timeout time.Duration) http.Handler {
+	r := chi.NewRouter()
+	r.Get("/healthz", demo.Healthz)
+	r.Group(func(r chi.Router) {
+		r.Use(faults.Middleware)
+		r.Post("/orders", createOrder(&http.Client{}, paymentsURL, timeout))
+	})
+	return r
+}
+
+func createOrder(client *http.Client, paymentsURL string, timeout time.Duration) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := demo.Post(r.Context(), client, paymentsURL+"/charge", timeout); err != nil {
+			slog.Warn("payments call failed", "service", "orders", "err", err)
+			demo.WriteError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, "order created\n")
+	}
+}
