@@ -34,6 +34,8 @@ curl -i -X POST localhost:8081/orders
 
 Make a service misbehave with `ERROR_RATE` (0 to 1) or `SLOW_MS`, for example `ERROR_RATE=0.3 go run ./cmd/payments`. A failed upstream call returns 502, a timeout 504.
 
+Each service shows its request count and latency histogram at `/metrics`, for example `curl localhost:8081/metrics`.
+
 ## Layout
 
 - `cmd/`: one folder per program

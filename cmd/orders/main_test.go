@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ThunderShadows/lookout/internal/demo"
+	"github.com/ThunderShadows/lookout/internal/metricsmw"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -31,7 +32,7 @@ func TestCreateOrder(t *testing.T) {
 			defer upstream.Close()
 
 			rec := httptest.NewRecorder()
-			newRouter(tt.own, upstream.URL, 200*time.Millisecond).
+			newRouter(tt.own, metricsmw.New("orders"), upstream.URL, 200*time.Millisecond).
 				ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/orders", nil))
 			assert.Equal(t, tt.want, rec.Code)
 		})
@@ -43,7 +44,7 @@ func TestCreateOrderUpstreamDown(t *testing.T) {
 	upstream.Close() // nothing listens on this address any more
 
 	rec := httptest.NewRecorder()
-	newRouter(demo.Faults{}, upstream.URL, 200*time.Millisecond).
+	newRouter(demo.Faults{}, metricsmw.New("orders"), upstream.URL, 200*time.Millisecond).
 		ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/orders", nil))
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/ThunderShadows/lookout/internal/demo"
+	"github.com/ThunderShadows/lookout/internal/metricsmw"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -23,15 +24,18 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	return demo.Run("payments", demo.EnvOr(os.Getenv, "LISTEN_ADDR", ":8083"), newRouter(faults))
+	return demo.Run("payments", demo.EnvOr(os.Getenv, "LISTEN_ADDR", ":8083"),
+		newRouter(faults, metricsmw.New("payments")))
 }
 
-func newRouter(faults demo.Faults) http.Handler {
+func newRouter(faults demo.Faults, metrics *metricsmw.Metrics) http.Handler {
 	r := chi.NewRouter()
-	// Outside the group, so faults never affect the health check.
+	// Outside the group, so faults never affect these two and they are not counted.
 	r.Get("/healthz", demo.Healthz)
+	r.Method(http.MethodGet, "/metrics", metrics.Handler())
 	r.Group(func(r chi.Router) {
-		r.Use(faults.Middleware)
+		// Metrics come first, so they also see injected delays and errors.
+		r.Use(metrics.Middleware, faults.Middleware)
 		r.Post("/charge", charge)
 	})
 	return r

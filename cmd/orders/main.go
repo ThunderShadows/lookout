@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ThunderShadows/lookout/internal/demo"
+	"github.com/ThunderShadows/lookout/internal/metricsmw"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -29,14 +30,15 @@ func run() error {
 	}
 	paymentsURL := demo.EnvOr(os.Getenv, "PAYMENTS_URL", "http://localhost:8083")
 	return demo.Run("orders", demo.EnvOr(os.Getenv, "LISTEN_ADDR", ":8082"),
-		newRouter(faults, paymentsURL, paymentsTimeout))
+		newRouter(faults, metricsmw.New("orders"), paymentsURL, paymentsTimeout))
 }
 
-func newRouter(faults demo.Faults, paymentsURL string, timeout time.Duration) http.Handler {
+func newRouter(faults demo.Faults, metrics *metricsmw.Metrics, paymentsURL string, timeout time.Duration) http.Handler {
 	r := chi.NewRouter()
 	r.Get("/healthz", demo.Healthz)
+	r.Method(http.MethodGet, "/metrics", metrics.Handler())
 	r.Group(func(r chi.Router) {
-		r.Use(faults.Middleware)
+		r.Use(metrics.Middleware, faults.Middleware)
 		r.Post("/orders", createOrder(&http.Client{}, paymentsURL, timeout))
 	})
 	return r
