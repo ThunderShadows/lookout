@@ -18,6 +18,8 @@ import (
 const (
 	defaultBatchSize = 500
 	defaultInterval  = 500 * time.Millisecond
+	firstRetry       = 500 * time.Millisecond // doubles after every failed try
+	maxRetry         = 5 * time.Second
 	sendTimeout      = 2 * time.Second
 	stopTimeout      = 3 * time.Second // for the last flush
 )
@@ -33,13 +35,17 @@ type Shipper struct {
 	url       string
 	batchSize int
 	interval  time.Duration
+	minWait   time.Duration // wait before the first retry
+	maxWait   time.Duration // longest wait between retries
 
-	wake chan struct{} // says that a full batch is waiting
-	lost atomic.Uint64 // events lost after they left the buffer
+	wake        chan struct{} // says that a full batch is waiting
+	lost        atomic.Uint64 // events lost after they left the buffer
+	failedSends atomic.Uint64
 
 	// Only the sending goroutine uses these.
-	pending []event.Event // batch whose last send failed
-	failing bool
+	pending []event.Event    // batch whose last send failed
+	wait    time.Duration    // current wait between retries, 0 when all is well
+	retry   <-chan time.Time // fires when pending should be tried again
 }
 
 // New returns a Shipper that sends events from buf to the collector.
@@ -50,6 +56,8 @@ func New(collectorURL string, buf Buffer) *Shipper {
 		url:       collectorURL + "/v1/events",
 		batchSize: defaultBatchSize,
 		interval:  defaultInterval,
+		minWait:   firstRetry,
+		maxWait:   maxRetry,
 		wake:      make(chan struct{}, 1),
 	}
 }
@@ -67,6 +75,10 @@ func (s *Shipper) Ship(e event.Event) {
 
 // Dropped returns how many events were lost, for any reason.
 func (s *Shipper) Dropped() uint64 { return s.buf.Dropped() + s.lost.Load() }
+
+// FailedSends returns how many times sending a batch failed. Retries of the
+// same batch count each time.
+func (s *Shipper) FailedSends() uint64 { return s.failedSends.Load() }
 
 // Start begins sending in the background. Call stop once no more events are
 // coming: it sends what is left, waits, and counts what could not be sent.
@@ -95,15 +107,21 @@ func (s *Shipper) run(ctx context.Context) {
 			s.flush(last, true)
 			s.giveUp()
 			return
-		case <-ticker.C:
+		case <-s.retry:
 			s.flush(ctx, false)
+		case <-ticker.C:
+			s.flushUnlessWaiting(ctx)
 		case <-s.wake:
-			// While the collector is down, retry only on the ticker.
-			// Otherwise every new event would trigger another attempt.
-			if s.pending == nil {
-				s.flush(ctx, false)
-			}
+			s.flushUnlessWaiting(ctx)
 		}
+	}
+}
+
+// flushUnlessWaiting leaves a failed batch to the retry timer. Otherwise the
+// ticker, or every new event, would cause another try during an outage.
+func (s *Shipper) flushUnlessWaiting(ctx context.Context) {
+	if s.pending == nil {
+		s.flush(ctx, false)
 	}
 }
 
@@ -121,13 +139,17 @@ func (s *Shipper) flush(ctx context.Context, all bool) {
 		}
 
 		err := s.send(ctx, batch)
+		if err != nil {
+			s.failedSends.Add(1)
+		}
 		if err != nil && !errors.Is(err, errRejected) {
-			s.pending = batch // try again on the next tick
-			if !s.failing {
+			if s.wait == 0 {
 				// Logged once per outage, not on every try.
 				slog.Warn("cannot reach collector, will keep trying", "err", err)
-				s.failing = true
 			}
+			s.pending = batch
+			s.wait = min(max(s.wait*2, s.minWait), s.maxWait)
+			s.retry = time.After(s.wait)
 			return
 		}
 
@@ -135,10 +157,10 @@ func (s *Shipper) flush(ctx context.Context, all bool) {
 		if err != nil {
 			s.lost.Add(uint64(len(batch)))
 			slog.Error("events dropped", "count", len(batch), "err", err)
-		} else if s.failing {
+		} else if s.wait > 0 {
 			slog.Info("collector is reachable again")
-			s.failing = false
 		}
+		s.wait, s.retry = 0, nil // the collector answered, so start over
 		// Events keep arriving under load. Without this, the loop would send
 		// them a few at a time instead of letting a batch build up.
 		if len(batch) < s.batchSize && !all {

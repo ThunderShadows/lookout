@@ -2,10 +2,13 @@ package shipper
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ThunderShadows/lookout/internal/event"
@@ -58,6 +61,7 @@ func (c *collector) received() []int {
 func newShipper(url string, capacity, batch int, interval time.Duration) *Shipper {
 	s := New(url, NewRing(capacity))
 	s.batchSize, s.interval = batch, interval
+	s.minWait, s.maxWait = interval, interval
 	return s
 }
 
@@ -136,6 +140,56 @@ func TestShipperDoesNotRetryOnEveryEvent(t *testing.T) {
 	assert.Equal(t, 1, c.tries(), "new events must not cause retries during an outage")
 	stop()
 	assert.EqualValues(t, 51, s.Dropped(), "unsent events must be counted on stop")
+	assert.EqualValues(t, 2, s.FailedSends(), "the first try and the last one on stop")
+}
+
+// roundTripper answers requests without a network, so that synctest can
+// control the clock.
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestShipperBacksOff(t *testing.T) {
+	// Inside the bubble time is fake: the test covers 30 seconds at once.
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		status := http.StatusServiceUnavailable
+		var mu sync.Mutex
+		var tries []time.Duration
+		s := New("http://collector", NewRing(100))
+		s.client.Transport = roundTripper(func(*http.Request) (*http.Response, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			tries = append(tries, time.Since(start))
+			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(""))}, nil
+		})
+		stop := s.Start()
+
+		s.Ship(ev(1))
+		time.Sleep(19 * time.Second)
+		mu.Lock()
+		ms := time.Millisecond
+		// First try on the ticker, then waits of 0.5, 1, 2, 4, 5 and 5 seconds.
+		assert.Equal(t, []time.Duration{500 * ms, 1000 * ms, 2000 * ms, 4000 * ms, 8000 * ms, 13000 * ms, 18000 * ms}, tries)
+		status = http.StatusAccepted
+		mu.Unlock()
+
+		time.Sleep(5 * time.Second) // recovers at 23s
+		mu.Lock()
+		assert.Len(t, tries, 8)
+		status, tries = http.StatusServiceUnavailable, nil
+		mu.Unlock()
+
+		s.Ship(ev(2)) // a new outage must start again from the short wait
+		time.Sleep(1100 * ms)
+		mu.Lock()
+		if assert.Len(t, tries, 2) {
+			assert.Equal(t, 500*ms, tries[1]-tries[0])
+		}
+		mu.Unlock()
+		stop()
+		assert.EqualValues(t, 7+3, s.FailedSends())
+	})
 }
 
 func TestShipperNeverBlocks(t *testing.T) {
