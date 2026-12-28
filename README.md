@@ -1,6 +1,6 @@
 # Lookout
 
-A small observability platform in Go: Prometheus metrics and alerts, a Kafka event pipeline into ClickHouse, and Grafana dashboards. **Work in progress:** the local infrastructure stack, three demo services and the event collector exist so far.
+A small observability platform in Go: Prometheus metrics and alerts, a Kafka event pipeline into ClickHouse, and Grafana dashboards. **Work in progress:** the local infrastructure stack, three demo services, the event collector and the ClickHouse events table exist so far. Nothing copies events from Kafka into ClickHouse yet.
 
 ## Run locally
 
@@ -51,6 +51,12 @@ While they run, Prometheus reads them every 15 seconds (see http://localhost:909
 | 503 | Kafka did not confirm in time; send the batch again |
 
 Settings: `KAFKA_BROKERS` (default `localhost:29092`), `KAFKA_PARTITIONS` (3) and `KAFKA_REPLICATION_FACTOR` (1).
+
+## Events table
+
+`docker compose up -d` also applies the numbered files in `deploy/clickhouse/` in order, on new and existing data. They run on every start, so each must be safe to repeat; change an existing table with a new file that uses `ALTER`.
+
+Events are kept for 7 days. Whole files are deleted at once, so a row can stay up to a day longer.
 
 ## Layout
 

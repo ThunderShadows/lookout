@@ -33,6 +33,15 @@ services:
       nofile: { soft: 262144, hard: 262144 }
     volumes: ["chdata:/var/lib/clickhouse"]
 
+  # Applies deploy/clickhouse/*.sql, then stops. It runs on every "up".
+  clickhouse-init:
+    image: ${CLICKHOUSE_IMAGE:?set in deploy/images.env}
+    depends_on: [clickhouse]
+    entrypoint: ["sh", "/sql/apply.sh"]
+    environment:
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?copy .env.example to .env}
+    volumes: ["./clickhouse:/sql:ro"]
+
   prometheus:
     image: prom/prometheus:v3.16.0
     ports: ["127.0.0.1:9090:9090"]
