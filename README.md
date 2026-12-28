@@ -58,6 +58,8 @@ Settings: `KAFKA_BROKERS` (default `localhost:29092`), `KAFKA_PARTITIONS` (3) an
 
 Events are kept for 7 days. Whole files are deleted at once, so a row can stay up to a day longer.
 
+Storage: about 39.5 MB per million events. This was measured with 5.1 million **synthetic** events and will be measured again on real traffic.
+
 ## Layout
 
 - `cmd/`: one folder per program
