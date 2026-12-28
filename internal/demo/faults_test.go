@@ -71,3 +71,62 @@ func TestFaultsMiddleware(t *testing.T) {
 		assert.Less(t, took, 5*time.Second)
 	})
 }
+
+func TestAllowFaultsIsOffUnlessOne(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "0": false, "true": false, "1": true} {
+		f, err := FaultsFromEnv(func(k string) string {
+			if k == "ALLOW_FAULTS" {
+				return value
+			}
+			return ""
+		})
+		require.NoError(t, err)
+		assert.Equal(t, want, f.FromHeader, "ALLOW_FAULTS=%q", value)
+	}
+}
+
+// Sends a request through two services, as from orders to payments.
+func TestFaultHeader(t *testing.T) {
+	tests := []struct {
+		name          string
+		passes, obeys bool
+		header        string
+		wantSent      string // what reaches the last service
+		wantStatus    int
+		wantSlow      bool
+	}{
+		{name: "error", passes: true, obeys: true, header: "error", wantSent: "error", wantStatus: 502},
+		{name: "slow is not an error", passes: true, obeys: true, header: "slow", wantSent: "slow", wantStatus: 200, wantSlow: true},
+		{name: "not passed on when off", obeys: true, header: "error", wantStatus: 200},
+		{name: "not obeyed when off", passes: true, header: "error", wantSent: "error", wantStatus: 200},
+		{name: "unknown value", passes: true, obeys: true, header: "crash", wantStatus: 200},
+		{name: "no header", passes: true, obeys: true, wantStatus: 200},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got string
+			last := Faults{FromHeader: tt.obeys}.ObeyHeader(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got = r.Header.Get(FaultHeader)
+				last.ServeHTTP(w, r)
+			}))
+			defer upstream.Close()
+			first := Faults{FromHeader: tt.passes}.PassHeader(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if err := Post(r.Context(), upstream.Client(), upstream.URL, time.Second); err != nil {
+					WriteError(w, err)
+				}
+			}))
+
+			req := httptest.NewRequest(http.MethodPost, "/", nil)
+			if tt.header != "" {
+				req.Header.Set(FaultHeader, tt.header)
+			}
+			rec := httptest.NewRecorder()
+			start := time.Now()
+			first.ServeHTTP(rec, req)
+			assert.Equal(t, tt.wantStatus, rec.Code)
+			assert.Equal(t, tt.wantSent, got)
+			assert.Equal(t, tt.wantSlow, time.Since(start) >= MinHeaderDelay)
+		})
+	}
+}

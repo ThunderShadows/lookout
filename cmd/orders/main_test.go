@@ -48,3 +48,8 @@ func TestCreateOrderUpstreamDown(t *testing.T) {
 		ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/orders", nil))
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
 }
+
+// Otherwise a request that loadgen wants to be slow would be counted as an error.
+func TestSlowFaultFitsIntoPaymentsTimeout(t *testing.T) {
+	assert.LessOrEqual(t, demo.MaxHeaderDelay+300*time.Millisecond, paymentsTimeout)
+}

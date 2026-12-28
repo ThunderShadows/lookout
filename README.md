@@ -40,6 +40,18 @@ Each service shows its request count and latency histogram at `/metrics`, for ex
 
 While they run, Prometheus reads them every 15 seconds (see http://localhost:9090/targets), and Grafana already has Prometheus as a data source.
 
+## Load generator
+
+Start the three services with `ALLOW_FAULTS=1`, then:
+
+```bash
+go run ./cmd/loadgen -rps 200 -duration 60s -error-rate 0.05 -slow-rate 0.1
+```
+
+It sends on a fixed schedule, even when the services get slow, and prints the rate it achieved, errors by status and response times. Requests over the limit of open requests (`-max-open`, default 1000) are counted as "not sent".
+
+`-error-rate` and `-slow-rate` ask for faults with an `X-Fault` header. Services ignore it unless `ALLOW_FAULTS=1` is set; do not set that on a public server.
+
 ## Collector
 
 `go run ./cmd/collector` listens on port 8084. `POST /v1/events` takes a JSON array of events and writes the valid ones to the Kafka topic `events`, which it creates if needed.

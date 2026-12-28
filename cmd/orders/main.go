@@ -42,7 +42,7 @@ func newRouter(faults demo.Faults, metrics *metricsmw.Metrics, paymentsURL strin
 	r.Get("/healthz", server.Healthz)
 	r.Method(http.MethodGet, "/metrics", metrics.Handler())
 	r.Group(func(r chi.Router) {
-		r.Use(metrics.Middleware, faults.Middleware)
+		r.Use(metrics.Middleware, faults.Middleware, faults.PassHeader)
 		r.Post("/orders", createOrder(&http.Client{}, paymentsURL, timeout))
 	})
 	return r

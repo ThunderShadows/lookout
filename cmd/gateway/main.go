@@ -48,7 +48,7 @@ func newRouter(faults demo.Faults, metrics *metricsmw.Metrics, ordersURL string,
 	r.Group(func(r chi.Router) {
 		// Metrics see everything. Budget comes before faults so that it also
 		// covers time added by SLOW_MS.
-		r.Use(metrics.Middleware, demo.Budget(budget), faults.Middleware)
+		r.Use(metrics.Middleware, demo.Budget(budget), faults.Middleware, faults.PassHeader)
 		r.Post("/orders", createOrder(&http.Client{}, ordersURL, timeout))
 	})
 	return r

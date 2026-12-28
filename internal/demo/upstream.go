@@ -29,6 +29,9 @@ func Post(ctx context.Context, client *http.Client, url string, timeout time.Dur
 	if id := event.TraceID(ctx); id != "" {
 		req.Header.Set(event.TraceHeader, id)
 	}
+	if fault, ok := ctx.Value(faultKey{}).(string); ok {
+		req.Header.Set(FaultHeader, fault)
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("call upstream: %w", err)

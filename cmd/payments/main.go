@@ -39,7 +39,7 @@ func newRouter(faults demo.Faults, metrics *metricsmw.Metrics) http.Handler {
 	r.Method(http.MethodGet, "/metrics", metrics.Handler())
 	r.Group(func(r chi.Router) {
 		// Metrics come first, so they also see injected delays and errors.
-		r.Use(metrics.Middleware, faults.Middleware)
+		r.Use(metrics.Middleware, faults.Middleware, faults.ObeyHeader)
 		r.Post("/charge", charge)
 	})
 	return r
