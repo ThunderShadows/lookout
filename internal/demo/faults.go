@@ -1,6 +1,5 @@
 // Package demo holds what the three demo services share: faults that can be
-// switched on, calls to the next service, event shipping, and server start and
-// stop.
+// switched on, calls to the next service, and event shipping.
 package demo
 
 import (

@@ -20,9 +20,12 @@ const (
 	defaultInterval  = 500 * time.Millisecond
 	firstRetry       = 500 * time.Millisecond // doubles after every failed try
 	maxRetry         = 5 * time.Second
-	sendTimeout      = 2 * time.Second
 	stopTimeout      = 3 * time.Second // for the last flush
 )
+
+// SendTimeout is how long the shipper waits for the collector. The collector
+// must give up on Kafka sooner, or its answer comes too late.
+const SendTimeout = 2 * time.Second
 
 // errRejected means the collector refused the batch, so sending the same
 // events again cannot work.
@@ -52,7 +55,7 @@ type Shipper struct {
 func New(collectorURL string, buf Buffer) *Shipper {
 	return &Shipper{
 		buf:       buf,
-		client:    &http.Client{Timeout: sendTimeout},
+		client:    &http.Client{Timeout: SendTimeout},
 		url:       collectorURL + "/v1/events",
 		batchSize: defaultBatchSize,
 		interval:  defaultInterval,

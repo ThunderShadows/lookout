@@ -1,4 +1,6 @@
-package demo
+// Package server holds what every Lookout program needs to serve HTTP: start,
+// clean stop, health check and settings from the environment.
+package server
 
 import (
 	"context"

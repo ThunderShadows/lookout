@@ -196,7 +196,8 @@ lookout/
   cmd/{gateway,orders,payments,collector,ingester,detector,loadgen}/main.go
   internal/
     event/         # Event struct, JSON, validation
-    demo/          # shared by the three demo services: faults, upstream calls, server
+    demo/          # shared by the three demo services: faults, upstream calls, event shipping
+    server/        # start, clean stop, health check; used by every program
     shipper/       # batches events and POSTs to collector
     metricsmw/     # HTTP middleware: Prometheus counters/histograms
     kafkaio/       # producer and consumer helpers (franz-go)

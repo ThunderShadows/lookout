@@ -1,6 +1,6 @@
 # Lookout
 
-A small observability platform in Go: Prometheus metrics and alerts, a Kafka event pipeline into ClickHouse, and Grafana dashboards. **Work in progress:** the local infrastructure stack and three demo services exist so far.
+A small observability platform in Go: Prometheus metrics and alerts, a Kafka event pipeline into ClickHouse, and Grafana dashboards. **Work in progress:** the local infrastructure stack, three demo services and the event collector exist so far.
 
 ## Run locally
 
@@ -34,11 +34,23 @@ curl -i -X POST localhost:8081/orders
 
 Make a service misbehave with `ERROR_RATE` (0 to 1) or `SLOW_MS`, for example `ERROR_RATE=0.3 go run ./cmd/payments`. A failed upstream call returns 502, a timeout 504.
 
-Each service also sends one event per request to a collector, in batches (`COLLECTOR_URL`, default `http://localhost:8084`). The collector is not built yet, so the services warn once that they cannot reach it. Requests are not affected; lost events are counted in `shipper_events_dropped_total` and failed sends in `shipper_sends_failed_total`.
+Each service also sends one event per request to a collector, in batches (`COLLECTOR_URL`, default `http://localhost:8084`). Without a collector, requests are not affected; lost events are counted in `shipper_events_dropped_total` and failed sends in `shipper_sends_failed_total`.
 
 Each service shows its request count and latency histogram at `/metrics`, for example `curl localhost:8081/metrics`.
 
 While they run, Prometheus reads them every 15 seconds (see http://localhost:9090/targets), and Grafana already has Prometheus as a data source.
+
+## Collector
+
+`go run ./cmd/collector` listens on port 8084. `POST /v1/events` takes a JSON array of events and writes the valid ones to the Kafka topic `events`, which it creates if needed.
+
+| Answer | Meaning |
+| --- | --- |
+| 202 `{"accepted": 2, "rejected": 1}` | Kafka has the accepted events; invalid ones were dropped and counted |
+| 400 | The body is not a JSON array, or is larger than 2 MiB |
+| 503 | Kafka did not confirm in time; send the batch again |
+
+Settings: `KAFKA_BROKERS` (default `localhost:29092`), `KAFKA_PARTITIONS` (3) and `KAFKA_REPLICATION_FACTOR` (1).
 
 ## Layout
 

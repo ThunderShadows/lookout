@@ -10,6 +10,7 @@ import (
 
 	"github.com/ThunderShadows/lookout/internal/demo"
 	"github.com/ThunderShadows/lookout/internal/metricsmw"
+	"github.com/ThunderShadows/lookout/internal/server"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -31,14 +32,14 @@ func run() error {
 	metrics := metricsmw.New("orders")
 	defer demo.ShipEvents(os.Getenv, metrics)() // the last () runs after the server stops
 
-	paymentsURL := demo.EnvOr(os.Getenv, "PAYMENTS_URL", "http://localhost:8083")
-	return demo.Run("orders", demo.EnvOr(os.Getenv, "LISTEN_ADDR", ":8082"),
+	paymentsURL := server.EnvOr(os.Getenv, "PAYMENTS_URL", "http://localhost:8083")
+	return server.Run("orders", server.EnvOr(os.Getenv, "LISTEN_ADDR", ":8082"),
 		newRouter(faults, metrics, paymentsURL, paymentsTimeout))
 }
 
 func newRouter(faults demo.Faults, metrics *metricsmw.Metrics, paymentsURL string, timeout time.Duration) http.Handler {
 	r := chi.NewRouter()
-	r.Get("/healthz", demo.Healthz)
+	r.Get("/healthz", server.Healthz)
 	r.Method(http.MethodGet, "/metrics", metrics.Handler())
 	r.Group(func(r chi.Router) {
 		r.Use(metrics.Middleware, faults.Middleware)

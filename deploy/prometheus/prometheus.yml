@@ -18,3 +18,10 @@ scrape_configs:
         labels: { service: orders }
       - targets: ["host.docker.internal:8083"]
         labels: { service: payments }
+
+  # Lookout's own programs, kept apart from the services it watches.
+  - job_name: pipeline
+    honor_labels: true
+    static_configs:
+      - targets: ["host.docker.internal:8084"]
+        labels: { service: collector }
