@@ -3,6 +3,8 @@ package event
 import (
 	"errors"
 	"fmt"
+
+	"github.com/google/uuid"
 )
 
 // Longest texts we accept. Real events are far below these.
@@ -15,6 +17,8 @@ const (
 // pipeline: bad data is hard to remove once it is in Kafka.
 func (e Event) Validate() error {
 	switch {
+	case len(e.ID) != 36 || uuid.Validate(e.ID) != nil:
+		return errors.New("event_id must be a UUID")
 	case e.Time.IsZero():
 		return errors.New("ts is missing")
 	case e.Service == "" || len(e.Service) > maxName:

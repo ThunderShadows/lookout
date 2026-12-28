@@ -101,6 +101,7 @@ func (m *Metrics) Middleware(next http.Handler) http.Handler {
 			if m.report != nil {
 				level, message := describe(status, took)
 				m.report(event.Event{
+					ID:         event.NewID(),
 					Time:       start.UTC(),
 					Service:    m.service,
 					Level:      level,

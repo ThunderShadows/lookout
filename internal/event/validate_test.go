@@ -17,6 +17,8 @@ func TestValidate(t *testing.T) {
 		{"valid", func(*Event) {}, ""},
 		{"empty message is fine", func(e *Event) { e.Message = "" }, ""},
 		{"499 is fine", func(e *Event) { e.Status = 499 }, ""},
+		{"no id", func(e *Event) { e.ID = "" }, "event_id"},
+		{"id is not a UUID", func(e *Event) { e.ID = strings.Repeat("x", 36) }, "event_id"},
 		{"no time", func(e *Event) { e.Time = time.Time{} }, "ts"},
 		{"no service", func(e *Event) { e.Service = "" }, "service"},
 		{"unknown level", func(e *Event) { e.Level = "fatal" }, "level"},
@@ -30,7 +32,7 @@ func TestValidate(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			e := Event{Time: time.Now(), Service: "payments", Level: "info", Route: "POST /charge", Status: 200, TraceID: NewTraceID()}
+			e := Event{ID: NewID(), Time: time.Now(), Service: "payments", Level: "info", Route: "POST /charge", Status: 200, TraceID: NewTraceID()}
 			tt.change(&e)
 			if err := e.Validate(); tt.wantErr == "" {
 				assert.NoError(t, err)

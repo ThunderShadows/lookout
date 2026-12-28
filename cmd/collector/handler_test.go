@@ -36,7 +36,7 @@ func (f *fakeProducer) Produce(ctx context.Context, events []event.Event) error 
 }
 
 func validJSON(t *testing.T) string {
-	b, err := json.Marshal(event.Event{Time: time.Now(), Service: "payments", Level: "info",
+	b, err := json.Marshal(event.Event{ID: event.NewID(), Time: time.Now(), Service: "payments", Level: "info",
 		Route: "POST /charge", Status: 200, TraceID: event.NewTraceID()})
 	require.NoError(t, err)
 	return string(b)

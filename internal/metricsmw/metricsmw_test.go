@@ -115,6 +115,7 @@ func TestMiddlewareReportsEvent(t *testing.T) {
 			require.Len(t, got, 1)
 			assert.Equal(t, "POST /orders/{id}", got[0].Route)
 			assert.Equal(t, "test", got[0].Service)
+			assert.NoError(t, got[0].Validate(), "the collector must accept our own events")
 			assert.Equal(t, tt.status, got[0].Status)
 			assert.Equal(t, tt.wantLevel, got[0].Level)
 			assert.NotEmpty(t, got[0].Message)
