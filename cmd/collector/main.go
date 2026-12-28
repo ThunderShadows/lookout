@@ -82,7 +82,7 @@ func positiveInt(getenv func(string) string, key string, fallback int) (int, err
 func newRouter(metrics *metricsmw.Metrics, p producer, timeout time.Duration) http.Handler {
 	h := &handler{producer: p, timeout: timeout}
 	metrics.AddCounter("collector_events_accepted_total", "Events confirmed by Kafka.", h.accepted.Load)
-	metrics.AddCounter("collector_events_rejected_total", "Events dropped because they were invalid.", h.rejected.Load)
+	h.rejected = metrics.AddCounterVec("collector_events_rejected_total", "Events dropped because they were invalid, by reason.", "reason")
 	metrics.AddCounter("collector_events_produce_failed_total",
 		"Events in batches that Kafka did not confirm. The sender retries these, so one event can count more than once.", h.failed.Load)
 

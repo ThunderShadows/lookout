@@ -20,8 +20,12 @@ func TestValidate(t *testing.T) {
 		{"499 is fine", func(e *Event) { e.Status = 499 }, ""},
 		{"no id", func(e *Event) { e.ID = "" }, "event_id"},
 		{"id is not a UUID", func(e *Event) { e.ID = strings.Repeat("x", 36) }, "event_id"},
-		{"no time", func(e *Event) { e.Time = time.Time{} }, "ts"},
-		{"time ClickHouse cannot store", func(e *Event) { e.Time = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC) }, "ts"},
+		{"no time", func(e *Event) { e.Time = time.Time{} }, "ts_out_of_range"},
+		{"almost 7 days old", func(e *Event) { e.Time = time.Now().Add(-7*24*time.Hour + time.Minute) }, ""},
+		{"over 7 days old", func(e *Event) { e.Time = time.Now().Add(-7*24*time.Hour - time.Minute) }, "ts_out_of_range"},
+		{"almost 1 hour ahead", func(e *Event) { e.Time = time.Now().Add(59 * time.Minute) }, ""},
+		{"over 1 hour ahead", func(e *Event) { e.Time = time.Now().Add(61 * time.Minute) }, "ts_out_of_range"},
+		{"year 9999", func(e *Event) { e.Time = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC) }, "ts_out_of_range"},
 		{"no service", func(e *Event) { e.Service = "" }, "service"},
 		{"unknown level", func(e *Event) { e.Level = "fatal" }, "level"},
 		{"no route", func(e *Event) { e.Route = "" }, "route"},
@@ -41,7 +45,7 @@ func TestValidate(t *testing.T) {
 			} else {
 				var invalid *InvalidError
 				require.ErrorAs(t, err, &invalid)
-				assert.Equal(t, tt.wantErr, invalid.Field)
+				assert.Equal(t, tt.wantErr, invalid.Code)
 			}
 		})
 	}

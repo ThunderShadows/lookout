@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -78,11 +79,38 @@ func TestPostEvents(t *testing.T) {
 
 			page := httptest.NewRecorder()
 			r.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-			for name, want := range map[string]string{"accepted": tt.wantA, "rejected": tt.wantR, "produce_failed": tt.wantF} {
+			for name, want := range map[string]string{"accepted": tt.wantA, "produce_failed": tt.wantF} {
 				assert.Contains(t, page.Body.String(), "collector_events_"+name+`_total{service="collector"} `+want+"\n")
 			}
+			assert.Equal(t, tt.wantR, strconv.Itoa(sumRejected(t, page.Body.String())))
 		})
 	}
+}
+
+// sumRejected adds up the rejected events of all reasons.
+func sumRejected(t *testing.T, page string) (sum int) {
+	for line := range strings.Lines(page) {
+		if strings.HasPrefix(line, "collector_events_rejected_total{") {
+			n, err := strconv.Atoi(strings.Fields(line)[1])
+			require.NoError(t, err)
+			sum += n
+		}
+	}
+	return sum
+}
+
+func TestPostEventsRejectsByReason(t *testing.T) {
+	old := event.Event{ID: event.NewID(), Time: time.Now().AddDate(0, 0, -8), Service: "payments", Level: "info",
+		Route: "POST /charge", Status: 200, TraceID: event.NewTraceID()}
+	entry, err := json.Marshal(old)
+	require.NoError(t, err)
+
+	r := newRouter(metricsmw.New("collector"), &fakeProducer{}, time.Second)
+	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/v1/events", strings.NewReader("["+string(entry)+",7]")))
+	page := httptest.NewRecorder()
+	r.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	assert.Contains(t, page.Body.String(), `collector_events_rejected_total{reason="ts_out_of_range",service="collector"} 1`)
+	assert.Contains(t, page.Body.String(), `collector_events_rejected_total{reason="json",service="collector"} 1`)
 }
 
 // Copies of an event are recognised by service, ts and event_id, so the

@@ -109,16 +109,33 @@ func TestNoCommitWhenStoppedBeforeInsert(t *testing.T) {
 
 func TestSkipsInvalidEvents(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		noID, badStatus := testEvent(), testEvent()
-		noID.ID, badStatus.Status = "", 0
+		noID, badStatus, old := testEvent(), testEvent(), testEvent()
+		noID.ID, badStatus.Status, old.Time = "", 0, old.Time.AddDate(0, 0, -8)
 		good := testEvent()
-		f := &fakes{messages: []message{encode(t, noID), {Value: []byte("hello")}, encode(t, good), encode(t, badStatus), encode(t, noID)}}
+		f := &fakes{messages: []message{encode(t, noID), {Value: []byte("hello")}, encode(t, good), encode(t, badStatus), encode(t, old), encode(t, noID)}}
 		page := runFor(t, f, 1500*time.Millisecond)
 		assert.Equal(t, []event.Event{good}, f.stored, "a stored event must be unchanged")
-		for _, want := range []string{`reason="event_id",service="ingester"} 2`, `reason="json",service="ingester"} 1`, `reason="status",service="ingester"} 1`} {
+		for _, want := range []string{`reason="event_id",service="ingester"} 2`, `reason="json",service="ingester"} 1`, `reason="status",service="ingester"} 1`, `reason="ts_out_of_range",service="ingester"} 1`} {
 			assert.Contains(t, page, "invalid_events_total{"+want)
 		}
-		assert.Equal(t, 3, strings.Count(page, "\ninvalid_events_total{"))
+		assert.Equal(t, 4, strings.Count(page, "\ninvalid_events_total{"))
+	})
+}
+
+func TestRepeatsBatchAfterCrashBeforeCommit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := encode(t, testEvent())
+		f := &fakes{messages: []message{m}}
+		in := newIngester(f, f, metricsmw.New("ingester"))
+		ctx, crash := context.WithCancel(t.Context())
+		in.afterInsert = crash
+		in.run(ctx)
+		assert.Equal(t, []string{"poll", "insert"}, f.calls, "must not commit")
+
+		f.messages = []message{m} // not committed, so Kafka delivers it again
+		runFor(t, f, 1500*time.Millisecond)
+		require.Len(t, f.stored, 2)
+		assert.Equal(t, f.stored[0], f.stored[1], "the copy must have the same sorting key")
 	})
 }
 

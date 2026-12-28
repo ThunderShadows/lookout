@@ -41,6 +41,13 @@ func run() error {
 
 	metrics := metricsmw.New("ingester")
 	in := newIngester(kafka, db, metrics)
+	if os.Getenv("INGESTER_CRASH_AFTER_INSERT") == "1" { // for tests only
+		slog.Warn("INGESTER_CRASH_AFTER_INSERT is set: will crash after the first insert")
+		in.afterInsert = func() {
+			slog.Error("crashing on purpose: rows inserted, offsets not committed", "rows", in.inserted.Load())
+			os.Exit(3) // like a crash: nothing deferred runs, and the group is not left
+		}
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

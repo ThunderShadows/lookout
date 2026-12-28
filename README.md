@@ -50,6 +50,8 @@ While they run, Prometheus reads them every 15 seconds (see http://localhost:909
 | 400 | The body is not a JSON array, or is larger than 2 MiB |
 | 503 | Kafka did not confirm in time; send the batch again |
 
+An event's time must be from the last 7 days and at most 1 hour ahead. Rejected events are counted by reason in `collector_events_rejected_total`.
+
 Settings: `KAFKA_BROKERS` (default `localhost:29092`), `KAFKA_PARTITIONS` (3) and `KAFKA_REPLICATION_FACTOR` (1).
 
 ## Ingester

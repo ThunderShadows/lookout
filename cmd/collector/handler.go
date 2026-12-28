@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ThunderShadows/lookout/internal/event"
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 // maxBody leaves plenty of room: 500 normal events are about 120 kB.
@@ -27,7 +28,8 @@ type handler struct {
 	producer producer
 	timeout  time.Duration
 
-	accepted, rejected, failed atomic.Uint64
+	accepted, failed atomic.Uint64
+	rejected         *prometheus.CounterVec
 }
 
 // postEvents answers 202 when Kafka has the valid events, 400 when the body
@@ -54,38 +56,39 @@ func (h *handler) postEvents(w http.ResponseWriter, r *http.Request) {
 	// Counted only now: after a 503 the same batch comes again, and its invalid
 	// events would be counted twice.
 	h.accepted.Add(uint64(len(events)))
-	h.rejected.Add(uint64(rejected))
+	total := 0
+	for reason, n := range rejected {
+		h.rejected.WithLabelValues(reason).Add(float64(n))
+		total += n
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
-	_, _ = fmt.Fprintf(w, "{\"accepted\": %d, \"rejected\": %d}\n", len(events), rejected)
+	_, _ = fmt.Fprintf(w, "{\"accepted\": %d, \"rejected\": %d}\n", len(events), total)
 }
 
 // decode reads a JSON array of events. Entries that are not valid events are
-// left out and counted. An error means that the body as a whole is unusable.
-func decode(body io.Reader) (events []event.Event, rejected int, err error) {
+// left out and counted by reason. An error means that the body as a whole is unusable.
+func decode(body io.Reader) (events []event.Event, rejected map[string]int, err error) {
 	// Splitting the array first keeps one wrong entry from spoiling the rest.
 	var entries []json.RawMessage
 	dec := json.NewDecoder(body)
 	if err := dec.Decode(&entries); err != nil {
-		return nil, 0, bodyError(err)
+		return nil, nil, bodyError(err)
 	}
 	if entries == nil { // the body was "null"
-		return nil, 0, errors.New("body must be a JSON array of events")
+		return nil, nil, errors.New("body must be a JSON array of events")
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, 0, errors.New("unexpected data after the JSON array")
+		return nil, nil, errors.New("unexpected data after the JSON array")
 	}
 
 	events = make([]event.Event, 0, len(entries))
+	rejected = map[string]int{}
 	var first error
 	for _, entry := range entries {
-		var e event.Event
-		err := json.Unmarshal(entry, &e)
-		if err == nil {
-			err = e.Validate()
-		}
+		e, err := event.Decode(entry)
 		if err != nil {
-			rejected++
+			rejected[event.Reason(err)]++
 			if first == nil {
 				first = err
 			}
@@ -93,8 +96,8 @@ func decode(body io.Reader) (events []event.Event, rejected int, err error) {
 		}
 		events = append(events, e)
 	}
-	if rejected > 0 {
-		slog.Warn("invalid events dropped", "count", rejected, "first_reason", first)
+	if len(rejected) > 0 {
+		slog.Warn("invalid events dropped", "count_by_reason", rejected, "first_reason", first)
 	}
 	return events, rejected, nil
 }

@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"log/slog"
 	"sync/atomic"
 	"time"
@@ -49,13 +47,17 @@ type ingester struct {
 	inserted, retried atomic.Uint64
 	invalid           *prometheus.CounterVec
 	logged            map[string]bool // reasons that have been logged; used only by run
+
+	// afterInsert, if set, runs between a successful insert and the commit.
+	// Tests use it to crash at the worst moment.
+	afterInsert func()
 }
 
 func newIngester(src source, st store, metrics *metricsmw.Metrics) *ingester {
 	in := &ingester{source: src, store: st, logged: map[string]bool{}}
 	metrics.AddCounter("ingester_rows_inserted_total", "Rows that ClickHouse confirmed. Copies of an event count too.", in.inserted.Load)
 	metrics.AddCounter("ingester_batches_retried_total", "Inserts tried again after a failure.", in.retried.Load)
-	in.invalid = metrics.AddCounterVec("invalid_events_total", "Kafka messages skipped because they are not valid events, by the field that is wrong.", "reason")
+	in.invalid = metrics.AddCounterVec("invalid_events_total", "Kafka messages skipped because they are not valid events, by reason.", "reason")
 	return in
 }
 
@@ -70,6 +72,9 @@ func (in *ingester) run(ctx context.Context) {
 			// stay in Kafka.
 			if err := in.insert(ctx, events); err != nil {
 				return // only when ctx has ended
+			}
+			if in.afterInsert != nil {
+				in.afterInsert()
 			}
 		}
 		if ctx.Err() != nil {
@@ -92,7 +97,7 @@ func (in *ingester) collect(ctx context.Context) []event.Event {
 		messages, err := in.source.Poll(window, maxRows-read)
 		read += len(messages)
 		for _, m := range messages {
-			e, err := decode(m.Value)
+			e, err := event.Decode(m.Value)
 			if err != nil {
 				in.skip(m, err)
 				continue
@@ -107,21 +112,9 @@ func (in *ingester) collect(ctx context.Context) []event.Event {
 	return events
 }
 
-func decode(value []byte) (event.Event, error) {
-	var e event.Event
-	if err := json.Unmarshal(value, &e); err != nil {
-		return e, err
-	}
-	return e, e.Validate()
-}
-
 // skip counts an invalid message and logs the first one of each reason.
 func (in *ingester) skip(m message, err error) {
-	reason := "json"
-	var invalid *event.InvalidError
-	if errors.As(err, &invalid) {
-		reason = invalid.Field
-	}
+	reason := event.Reason(err)
 	in.invalid.WithLabelValues(reason).Inc()
 	if !in.logged[reason] {
 		in.logged[reason] = true

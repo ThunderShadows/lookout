@@ -20,9 +20,6 @@ func openClickHouse(addr, database, user, password string) (*clickHouse, error) 
 		Auth:        clickhouse.Auth{Database: database, Username: user, Password: password},
 		DialTimeout: 3 * time.Second,
 		Compression: &clickhouse.Compression{Method: clickhouse.CompressionLZ4},
-		// The default refuses a batch with events from more than 100 days.
-		// Trying again would never help, so accept it: old days expire anyway.
-		Settings: clickhouse.Settings{"throw_on_max_partitions_per_insert_block": 0},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("open clickhouse: %w", err)
