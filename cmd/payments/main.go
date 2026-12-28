@@ -24,8 +24,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	metrics := metricsmw.New("payments")
+	defer demo.ShipEvents(os.Getenv, metrics)() // the last () runs after the server stops
+
 	return demo.Run("payments", demo.EnvOr(os.Getenv, "LISTEN_ADDR", ":8083"),
-		newRouter(faults, metricsmw.New("payments")))
+		newRouter(faults, metrics))
 }
 
 func newRouter(faults demo.Faults, metrics *metricsmw.Metrics) http.Handler {

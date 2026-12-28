@@ -32,9 +32,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	metrics := metricsmw.New("gateway")
+	defer demo.ShipEvents(os.Getenv, metrics)() // the last () runs after the server stops
+
 	ordersURL := demo.EnvOr(os.Getenv, "ORDERS_URL", "http://localhost:8082")
 	return demo.Run("gateway", demo.EnvOr(os.Getenv, "LISTEN_ADDR", ":8081"),
-		newRouter(faults, metricsmw.New("gateway"), ordersURL, requestBudget, ordersTimeout))
+		newRouter(faults, metrics, ordersURL, requestBudget, ordersTimeout))
 }
 
 func newRouter(faults demo.Faults, metrics *metricsmw.Metrics, ordersURL string, budget, timeout time.Duration) http.Handler {

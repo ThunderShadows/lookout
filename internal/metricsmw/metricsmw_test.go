@@ -5,10 +5,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/ThunderShadows/lookout/internal/event"
 	"github.com/go-chi/chi/v5"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestMiddlewareRecordsStatus(t *testing.T) {
@@ -81,4 +84,51 @@ func TestHandlerShowsOnlyCountedRoutes(t *testing.T) {
 	assert.Contains(t, page, `http_request_duration_seconds_bucket{route="/orders",service="test",le="0.75"} 1`)
 	assert.NotContains(t, page, `route="/healthz"`)
 	assert.NotContains(t, page, `route="/metrics"`)
+}
+
+func TestMiddlewareReportsEvent(t *testing.T) {
+	const sent = "0123456789abcdef0123456789abcdef"
+	tests := []struct {
+		name, header string
+		status       int
+		wantLevel    string
+	}{
+		{"keeps the caller's trace id", sent, http.StatusOK, "info"},
+		{"replaces a bad trace id", "<script>", http.StatusInternalServerError, "error"},
+		{"creates a missing trace id", "", 499, "warn"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := New("test")
+			var got []event.Event
+			m.OnRequest(func(e event.Event) { got = append(got, e) })
+			var inHandler string
+			r := chi.NewRouter()
+			r.With(m.Middleware).Post("/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
+				inHandler = event.TraceID(r.Context())
+				w.WriteHeader(tt.status)
+			})
+			req := httptest.NewRequest(http.MethodPost, "/orders/7", nil)
+			req.Header.Set(event.TraceHeader, tt.header)
+			r.ServeHTTP(httptest.NewRecorder(), req)
+
+			require.Len(t, got, 1)
+			assert.Equal(t, "POST /orders/{id}", got[0].Route)
+			assert.Equal(t, "test", got[0].Service)
+			assert.Equal(t, tt.status, got[0].Status)
+			assert.Equal(t, tt.wantLevel, got[0].Level)
+			assert.NotEmpty(t, got[0].Message)
+			assert.True(t, event.ValidTraceID(got[0].TraceID))
+			assert.Equal(t, got[0].TraceID, inHandler, "handlers must see the same id")
+			if tt.header == sent {
+				assert.Equal(t, sent, got[0].TraceID)
+			}
+		})
+	}
+}
+
+func TestDescribeSlowRequest(t *testing.T) {
+	level, message := describe(http.StatusOK, 780*time.Millisecond)
+	assert.Equal(t, "warn", level)
+	assert.Equal(t, "slow response", message)
 }

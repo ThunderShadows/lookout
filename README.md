@@ -34,6 +34,8 @@ curl -i -X POST localhost:8081/orders
 
 Make a service misbehave with `ERROR_RATE` (0 to 1) or `SLOW_MS`, for example `ERROR_RATE=0.3 go run ./cmd/payments`. A failed upstream call returns 502, a timeout 504.
 
+Each service also sends one event per request to a collector, in batches (`COLLECTOR_URL`, default `http://localhost:8084`). The collector is not built yet, so the services warn once that they cannot reach it. Requests are not affected; lost events are counted in `shipper_events_dropped_total`.
+
 Each service shows its request count and latency histogram at `/metrics`, for example `curl localhost:8081/metrics`.
 
 While they run, Prometheus reads them every 15 seconds (see http://localhost:9090/targets), and Grafana already has Prometheus as a data source.

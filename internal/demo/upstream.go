@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/ThunderShadows/lookout/internal/event"
 )
 
 // StatusClientClosedRequest is nginx's non-standard code for a caller that
@@ -23,6 +25,9 @@ func Post(ctx context.Context, client *http.Client, url string, timeout time.Dur
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
 	if err != nil {
 		return fmt.Errorf("build request: %w", err)
+	}
+	if id := event.TraceID(ctx); id != "" {
+		req.Header.Set(event.TraceHeader, id)
 	}
 	resp, err := client.Do(req)
 	if err != nil {

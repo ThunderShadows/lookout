@@ -1,4 +1,5 @@
-// Package metricsmw records Prometheus metrics for HTTP requests.
+// Package metricsmw records Prometheus metrics for HTTP requests, and can
+// report each request as an event.
 package metricsmw
 
 import (
@@ -6,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ThunderShadows/lookout/internal/event"
 	"github.com/go-chi/chi/v5"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
@@ -20,6 +22,8 @@ var buckets = []float64{.005, .01, .025, .05, .1, .25, .5, .75, 1, 1.5, 2, 3, 5}
 // Metrics holds one service's request metrics in a registry of its own, so
 // tests can create as many as they need.
 type Metrics struct {
+	service  string
+	report   func(event.Event) // nil when events are not wanted
 	registry *prometheus.Registry
 	requests *prometheus.CounterVec
 	duration *prometheus.HistogramVec
@@ -35,6 +39,7 @@ func New(service string) *Metrics {
 	factory := promauto.With(reg)
 	labels := prometheus.Labels{"service": service}
 	return &Metrics{
+		service:  service,
 		registry: reg,
 		requests: factory.NewCounterVec(prometheus.CounterOpts{
 			Name:        "http_requests_total",
@@ -51,6 +56,19 @@ func New(service string) *Metrics {
 	}
 }
 
+// OnRequest makes Middleware pass an event to report after each request. Call
+// it before serving. report must not block.
+func (m *Metrics) OnRequest(report func(event.Event)) { m.report = report }
+
+// AddCounter adds a counter whose value is read from value on every scrape.
+func (m *Metrics) AddCounter(name, help string, value func() uint64) {
+	m.registry.MustRegister(prometheus.NewCounterFunc(prometheus.CounterOpts{
+		Name:        name,
+		Help:        help,
+		ConstLabels: prometheus.Labels{"service": m.service},
+	}, func() float64 { return float64(value()) }))
+}
+
 // Handler serves the metrics page that Prometheus reads.
 func (m *Metrics) Handler() http.Handler {
 	return promhttp.HandlerFor(m.registry, promhttp.HandlerOpts{})
@@ -64,6 +82,12 @@ func (m *Metrics) Middleware(next http.Handler) http.Handler {
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		finished := false
 
+		traceID := r.Header.Get(event.TraceHeader)
+		if !event.ValidTraceID(traceID) {
+			traceID = event.NewTraceID()
+		}
+		r = r.WithContext(event.WithTraceID(r.Context(), traceID))
+
 		// Deferred so that a handler that panics is still counted, as a 500.
 		defer func() {
 			status := rec.status
@@ -72,12 +96,47 @@ func (m *Metrics) Middleware(next http.Handler) http.Handler {
 			}
 			route := routePattern(r)
 			m.requests.WithLabelValues(route, strconv.Itoa(status)).Inc()
-			m.duration.WithLabelValues(route).Observe(time.Since(start).Seconds())
+			took := time.Since(start)
+			m.duration.WithLabelValues(route).Observe(took.Seconds())
+			if m.report != nil {
+				level, message := describe(status, took)
+				m.report(event.Event{
+					Time:       start.UTC(),
+					Service:    m.service,
+					Level:      level,
+					Route:      r.Method + " " + route,
+					Status:     status,
+					DurationMS: float64(took.Microseconds()) / 1000,
+					TraceID:    traceID,
+					Message:    message,
+				})
+			}
 		}()
 
 		next.ServeHTTP(rec, r)
 		finished = true
 	})
+}
+
+// slowRequest is the latency alert's threshold.
+const slowRequest = 500 * time.Millisecond
+
+// describe chooses the event's level and message.
+func describe(status int, took time.Duration) (level, message string) {
+	message = http.StatusText(status)
+	if message == "" { // 499 is not a standard code
+		message = "Client Closed Request"
+	}
+	switch {
+	case status >= 500:
+		return "error", message
+	case status >= 400:
+		return "warn", message
+	case took >= slowRequest:
+		return "warn", "slow response"
+	default:
+		return "info", message
+	}
 }
 
 // routePattern returns the route as it was registered, such as /orders/{id}.
