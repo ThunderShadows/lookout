@@ -69,6 +69,16 @@ func (m *Metrics) AddCounter(name, help string, value func() uint64) {
 	}, func() float64 { return float64(value()) }))
 }
 
+// AddCounterVec adds a counter that is split by one label. Its values must come
+// from a short fixed list, because each one is a time series of its own.
+func (m *Metrics) AddCounterVec(name, help, label string) *prometheus.CounterVec {
+	return promauto.With(m.registry).NewCounterVec(prometheus.CounterOpts{
+		Name:        name,
+		Help:        help,
+		ConstLabels: prometheus.Labels{"service": m.service},
+	}, []string{label})
+}
+
 // Handler serves the metrics page that Prometheus reads.
 func (m *Metrics) Handler() http.Handler {
 	return promhttp.HandlerFor(m.registry, promhttp.HandlerOpts{})

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestValidate(t *testing.T) {
@@ -20,6 +21,7 @@ func TestValidate(t *testing.T) {
 		{"no id", func(e *Event) { e.ID = "" }, "event_id"},
 		{"id is not a UUID", func(e *Event) { e.ID = strings.Repeat("x", 36) }, "event_id"},
 		{"no time", func(e *Event) { e.Time = time.Time{} }, "ts"},
+		{"time ClickHouse cannot store", func(e *Event) { e.Time = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC) }, "ts"},
 		{"no service", func(e *Event) { e.Service = "" }, "service"},
 		{"unknown level", func(e *Event) { e.Level = "fatal" }, "level"},
 		{"no route", func(e *Event) { e.Route = "" }, "route"},
@@ -37,7 +39,9 @@ func TestValidate(t *testing.T) {
 			if err := e.Validate(); tt.wantErr == "" {
 				assert.NoError(t, err)
 			} else {
-				assert.ErrorContains(t, err, tt.wantErr)
+				var invalid *InvalidError
+				require.ErrorAs(t, err, &invalid)
+				assert.Equal(t, tt.wantErr, invalid.Field)
 			}
 		})
 	}

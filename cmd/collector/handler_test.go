@@ -85,6 +85,22 @@ func TestPostEvents(t *testing.T) {
 	}
 }
 
+// Copies of an event are recognised by service, ts and event_id, so the
+// collector must pass all of them on unchanged.
+func TestPostEventsKeepsEventUnchanged(t *testing.T) {
+	sent := event.Event{ID: event.NewID(), Time: time.Now().Add(-time.Hour).UTC(), Service: "payments", Level: "info",
+		Route: "POST /charge", Status: 200, DurationMS: 1.5, TraceID: event.NewTraceID(), Message: "OK"}
+	body, err := json.Marshal([]event.Event{sent})
+	require.NoError(t, err)
+
+	var kafka fakeProducer
+	r := newRouter(metricsmw.New("collector"), &kafka, time.Second)
+	for range 2 { // the second time is a retry
+		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/v1/events", strings.NewReader(string(body))))
+	}
+	assert.Equal(t, []event.Event{sent, sent}, kafka.got)
+}
+
 // The shipper must get the 503 before it stops waiting.
 func TestProduceTimeoutIsShorterThanShippers(t *testing.T) {
 	assert.LessOrEqual(t, produceTimeout+250*time.Millisecond, shipper.SendTimeout)

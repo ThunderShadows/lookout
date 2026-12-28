@@ -1,6 +1,6 @@
 # Lookout
 
-A small observability platform in Go: Prometheus metrics and alerts, a Kafka event pipeline into ClickHouse, and Grafana dashboards. **Work in progress:** the local infrastructure stack, three demo services, the event collector and the ClickHouse events table exist so far. Nothing copies events from Kafka into ClickHouse yet.
+A small observability platform in Go: Prometheus metrics and alerts, a Kafka event pipeline into ClickHouse, and Grafana dashboards. **Work in progress:** the local infrastructure stack, three demo services and the event pipeline (collector, Kafka, ingester, ClickHouse) exist so far.
 
 ## Run locally
 
@@ -52,9 +52,30 @@ While they run, Prometheus reads them every 15 seconds (see http://localhost:909
 
 Settings: `KAFKA_BROKERS` (default `localhost:29092`), `KAFKA_PARTITIONS` (3) and `KAFKA_REPLICATION_FACTOR` (1).
 
+## Ingester
+
+Copies events from Kafka into ClickHouse, in one insert per second or per 10,000 events. It needs the ClickHouse password:
+
+```bash
+set -a; . ./.env; set +a
+go run ./cmd/ingester   # :8085
+```
+
+It tells Kafka that events are done only after ClickHouse has stored them. If ClickHouse is down, it stops reading and tries again; the events wait in Kafka. Messages that are not valid events are skipped and counted in `invalid_events_total`.
+
+Settings: `KAFKA_BROKERS`, `CLICKHOUSE_ADDR` (default `localhost:19000`), `CLICKHOUSE_USER` (`lookout`) and `CLICKHOUSE_PASSWORD`.
+
+The test against a real ClickHouse runs only when asked for:
+
+```bash
+CLICKHOUSE_TEST_ADDR=localhost:19000 go test ./cmd/ingester
+```
+
 ## Events table
 
 `docker compose up -d` also applies the numbered files in `deploy/clickhouse/` in order, on new and existing data. They run on every start, so each must be safe to repeat; change an existing table with a new file that uses `ALTER`.
+
+An event can arrive twice after a failure. ClickHouse removes the copies in the background; use `FROM events FINAL` for exact numbers before that.
 
 Events are kept for 7 days. Whole files are deleted at once, so a row can stay up to a day longer.
 
