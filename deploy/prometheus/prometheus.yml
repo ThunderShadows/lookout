@@ -2,7 +2,19 @@ global:
   scrape_interval: 15s
 
 scrape_configs:
-  # Prometheus scrapes itself for now; the three services are added in task 6.
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]
+
+  # The demo services run on the laptop, outside Docker.
+  - job_name: services
+    # The services already set a "service" label on their request metrics.
+    # Keep it, instead of renaming it to "exported_service".
+    honor_labels: true
+    static_configs:
+      - targets: ["host.docker.internal:8081"]
+        labels: { service: gateway }
+      - targets: ["host.docker.internal:8082"]
+        labels: { service: orders }
+      - targets: ["host.docker.internal:8083"]
+        labels: { service: payments }

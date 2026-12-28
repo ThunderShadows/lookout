@@ -36,6 +36,8 @@ Make a service misbehave with `ERROR_RATE` (0 to 1) or `SLOW_MS`, for example `E
 
 Each service shows its request count and latency histogram at `/metrics`, for example `curl localhost:8081/metrics`.
 
+While they run, Prometheus reads them every 15 seconds (see http://localhost:9090/targets), and Grafana already has Prometheus as a data source.
+
 ## Layout
 
 - `cmd/`: one folder per program
